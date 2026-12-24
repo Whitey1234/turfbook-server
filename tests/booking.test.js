@@ -100,3 +100,21 @@ test('validateSlot accepts whole hours inside opening time and prices them', () 
     /today or later/
   );
 });
+
+test('auth cookie is SameSite=None + Secure in production and Lax locally', async () => {
+  const { cookieOptions } = await import('../src/routes/auth.js');
+  const saved = { env: process.env.NODE_ENV, same: process.env.COOKIE_SAME_SITE };
+  try {
+    delete process.env.COOKIE_SAME_SITE;
+    process.env.NODE_ENV = 'production';
+    assert.deepEqual(cookieOptions(), { httpOnly: true, secure: true, sameSite: 'none' });
+    process.env.NODE_ENV = 'development';
+    assert.deepEqual(cookieOptions(), { httpOnly: true, secure: false, sameSite: 'lax' });
+    process.env.COOKIE_SAME_SITE = 'None';
+    assert.equal(cookieOptions().secure, true);
+  } finally {
+    process.env.NODE_ENV = saved.env;
+    if (saved.same === undefined) delete process.env.COOKIE_SAME_SITE;
+    else process.env.COOKIE_SAME_SITE = saved.same;
+  }
+});

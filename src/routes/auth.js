@@ -13,18 +13,26 @@ const credentials = z.object({
     .transform((v) => v.toLowerCase()),
   password: z.string().min(8),
 });
+// Cookie settings for the JWT.
+// In production the client (Vercel) and the API (Render) are different sites, so the
+// browser only sends the cookie on API calls when it is SameSite=None, and browsers
+// only accept SameSite=None together with Secure (HTTPS).
+// Locally both run on localhost, so Lax works and Secure would break plain http.
+export function cookieOptions() {
+  const production = process.env.NODE_ENV === 'production';
+  const sameSite = (
+    process.env.COOKIE_SAME_SITE || (production ? 'none' : 'lax')
+  ).toLowerCase();
+  return { httpOnly: true, secure: production || sameSite === 'none', sameSite };
+}
+
 function setToken(res, user) {
   const token = jwt.sign(
     { sub: (user._id || user.id).toString() },
     process.env.JWT_SECRET,
     { expiresIn: '7d' }
   );
-  res.cookie('token', token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: process.env.COOKIE_SAME_SITE || 'lax',
-    maxAge: 7 * 864e5,
-  });
+  res.cookie('token', token, { ...cookieOptions(), maxAge: 7 * 864e5 });
 }
 const safe = (user) => ({
   id: (user._id || user.id).toString(),
@@ -118,11 +126,7 @@ router.post('/google', async (req, res) => {
   res.json({ user: safe(user) });
 });
 router.post('/logout', (req, res) => {
-  res.clearCookie('token', {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: process.env.COOKIE_SAME_SITE || 'lax',
-  });
+  res.clearCookie('token', cookieOptions());
   res.json({ ok: true });
 });
 router.get('/me', requireAuth, (req, res) => res.json({ user: safe(req.user) }));

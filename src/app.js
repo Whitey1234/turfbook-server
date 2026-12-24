@@ -12,10 +12,15 @@ import dashboard from './routes/dashboard.js';
 import { notFound, errorHandler } from './middleware/errors.js';
 const app = express();
 app.disable('x-powered-by');
+// Render (and most hosts) sit behind one proxy; trust it so req.ip is the real client IP
+// and the login rate limit counts each user separately.
+app.set('trust proxy', 1);
 app.use(
   cors({
     origin:
-      process.env.CLIENT_URL?.split(',').map((s) => s.trim()) || 'http://localhost:3000',
+      process.env.CLIENT_URL?.split(',').map((s) => s.trim()) ||
+      'http://localhost:3000' ||
+      'https://turfbook-client.onrender.com',
     credentials: true,
   })
 );

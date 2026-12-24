@@ -83,7 +83,7 @@ The MongoDB deployment must support transactions (Atlas does: it is a replica se
 | `API_PUBLIC_URL` | public URL of this API, SSLCommerz calls back here |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID |
 | `SSLCOMMERZ_STORE_ID` / `SSLCOMMERZ_STORE_PASSWORD` | sandbox store credentials |
-| `COOKIE_SAME_SITE` | `lax` locally, `none` in production (client and API on different domains) |
+| `COOKIE_SAME_SITE` | optional. Defaults to `none` when `NODE_ENV=production` (client and API are different sites) and `lax` locally |
 | `NODE_ENV` | `production` on the host, so the cookie is `Secure` |
 
 ## Folder guide
