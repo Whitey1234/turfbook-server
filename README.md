@@ -4,10 +4,12 @@ Express + MongoDB API for **TurfBook**, a turf booking app with three roles: **C
 
 | | Link |
 |---|---|
-| Live API | `<ADD LIVE SERVER URL>` (health check: `/api/health`) |
-| Live client | `<ADD LIVE CLIENT URL>` |
+| Live API | https://turfbook-server.onrender.com (health check: https://turfbook-server.onrender.com/api/health) |
+| Live client | https://turfbook-client.onrender.com |
 | Client repo | https://github.com/Whitey1234/turfbook-client |
 | Server repo | https://github.com/Whitey1234/turfbook-server |
+
+> Both apps run on Render's free plan, which sleeps when idle. The first visit can take up to a minute to wake the server; after that it is fast.
 
 The client README has the problem statement, feature list, test logins and the main design decision.
 
