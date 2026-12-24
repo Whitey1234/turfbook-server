@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Environment (real secrets stay local or on the host)
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+
+# Test coverage
+coverage/
+
+# OS
+.DS_Store
+Thumbs.db
