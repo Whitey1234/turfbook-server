@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { minutes, intervalsOverlap } from '../src/services/booking.js';
+import {
+  minutes,
+  intervalsOverlap,
+  validateSlot,
+  todayInDhaka,
+} from '../src/services/booking.js';
 import { gatewayMatches } from '../src/services/payment.js';
 import { verifyGoogleIdToken } from '../src/services/google.js';
 test('minutes converts 24 hour times to sortable minute values', () => {
@@ -59,5 +64,39 @@ test('Google ID token verifier enforces audience and verified identity', async (
   await assert.rejects(
     () => verifyGoogleIdToken('signed-token', 'client-id', unverified),
     /not verified/
+  );
+});
+
+test('validateSlot accepts whole hours inside opening time and prices them', () => {
+  const turf = {
+    openingTime: '08:00',
+    closingTime: '23:00',
+    pricePerHour: 1500,
+    availableDays: [],
+  };
+  const date = todayInDhaka();
+  assert.deepEqual(
+    validateSlot(turf, { bookingDate: date, startTime: '18:00', endTime: '20:00' }),
+    {
+      totalHours: 2,
+      totalAmount: 3000,
+    }
+  );
+  assert.throws(
+    () => validateSlot(turf, { bookingDate: date, startTime: '18:00', endTime: '18:30' }),
+    /whole-hour/
+  );
+  assert.throws(
+    () => validateSlot(turf, { bookingDate: date, startTime: '07:00', endTime: '09:00' }),
+    /opening hours/
+  );
+  assert.throws(
+    () =>
+      validateSlot(turf, {
+        bookingDate: '2020-01-01',
+        startTime: '18:00',
+        endTime: '19:00',
+      }),
+    /today or later/
   );
 });

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { getDb, asId } from '../config/db.js';
 import { requireAuth, allowRoles } from '../middleware/auth.js';
+import { expireStalePendingBookings } from '../services/booking.js';
 const router = Router();
 const turfInput = z.object({
   name: z.string().trim().min(2).max(120),
@@ -61,6 +62,7 @@ router.get('/:id/availability', async (req, res) => {
   const date = String(req.query.date || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
     return res.status(400).json({ error: 'Use a valid date (YYYY-MM-DD)' });
+  await expireStalePendingBookings({ turfId: id, bookingDate: date });
   const bookings = await getDb()
     .collection('bookings')
     .find(

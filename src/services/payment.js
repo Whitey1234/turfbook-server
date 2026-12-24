@@ -45,18 +45,16 @@ export async function verifyAndSettle(transactionId, callbackData = {}) {
       { _id: payment._id, paymentStatus: { $ne: 'Paid' } },
       { $set: { paymentStatus: 'Paid', gatewayResponse: result, paidAt: payment.paidAt } }
     );
-  await db
-    .collection('bookings')
-    .updateOne(
-      { _id: payment.bookingId, paymentStatus: { $ne: 'Paid' } },
-      {
-        $set: {
-          paymentStatus: 'Paid',
-          bookingStatus: 'Paid',
-          paymentId: payment._id,
-          updatedAt: new Date(),
-        },
-      }
-    );
+  await db.collection('bookings').updateOne(
+    { _id: payment.bookingId, paymentStatus: { $ne: 'Paid' } },
+    {
+      $set: {
+        paymentStatus: 'Paid',
+        bookingStatus: 'Paid',
+        paymentId: payment._id,
+        updatedAt: new Date(),
+      },
+    }
+  );
   return { ...payment, id: payment._id.toString() };
 }

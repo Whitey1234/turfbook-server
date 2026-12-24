@@ -35,14 +35,12 @@ router.post('/initiate', requireAuth, allowRoles('Customer'), async (req, res) =
     };
   const pr = await db.collection('payments').insertOne(payment);
   payment._id = pr.insertedId;
-  await db
-    .collection('bookings')
-    .updateOne(
-      { _id: booking._id },
-      {
-        $set: { paymentStatus: 'Pending', paymentId: payment._id, updatedAt: new Date() },
-      }
-    );
+  await db.collection('bookings').updateOne(
+    { _id: booking._id },
+    {
+      $set: { paymentStatus: 'Pending', paymentId: payment._id, updatedAt: new Date() },
+    }
+  );
   const base = 'https://sandbox.sslcommerz.com';
   const form = new URLSearchParams({
     store_id: SSLCOMMERZ_STORE_ID,
@@ -99,19 +97,17 @@ router.post('/fail', async (req, res) => {
   if (!transactionId.success)
     return res.status(400).json({ error: 'Invalid transaction ID' });
   const db = getDb(),
-    payment = await db
-      .collection('payments')
-      .findOneAndUpdate(
-        { transactionId: transactionId.data, paymentStatus: 'Initiated' },
-        {
-          $set: {
-            paymentStatus: 'Failed',
-            gatewayResponse: req.body,
-            updatedAt: new Date(),
-          },
+    payment = await db.collection('payments').findOneAndUpdate(
+      { transactionId: transactionId.data, paymentStatus: 'Initiated' },
+      {
+        $set: {
+          paymentStatus: 'Failed',
+          gatewayResponse: req.body,
+          updatedAt: new Date(),
         },
-        { returnDocument: 'after' }
-      );
+      },
+      { returnDocument: 'after' }
+    );
   if (payment)
     await db
       .collection('bookings')
@@ -126,19 +122,17 @@ router.post('/cancel', async (req, res) => {
   if (!transactionId.success)
     return res.status(400).json({ error: 'Invalid transaction ID' });
   const db = getDb(),
-    payment = await db
-      .collection('payments')
-      .findOneAndUpdate(
-        { transactionId: transactionId.data, paymentStatus: 'Initiated' },
-        {
-          $set: {
-            paymentStatus: 'Cancelled',
-            gatewayResponse: req.body,
-            updatedAt: new Date(),
-          },
+    payment = await db.collection('payments').findOneAndUpdate(
+      { transactionId: transactionId.data, paymentStatus: 'Initiated' },
+      {
+        $set: {
+          paymentStatus: 'Cancelled',
+          gatewayResponse: req.body,
+          updatedAt: new Date(),
         },
-        { returnDocument: 'after' }
-      );
+      },
+      { returnDocument: 'after' }
+    );
   if (payment)
     await db
       .collection('bookings')

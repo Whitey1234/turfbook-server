@@ -2,18 +2,23 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { getDb, asId } from '../config/db.js';
 import { requireAuth, allowRoles } from '../middleware/auth.js';
-import { createBooking } from '../services/booking.js';
+import {
+  createBooking,
+  rescheduleBooking,
+  expireStalePendingBookings,
+} from '../services/booking.js';
 const router = Router();
 router.use(requireAuth);
+
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM time');
+const slotSchema = z.object({
+  bookingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date'),
+  startTime: time,
+  endTime: time,
+});
+
 router.post('/', allowRoles('Customer'), async (req, res) => {
-  const input = z
-    .object({
-      turfId: z.string().length(24),
-      bookingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-      startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-      endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-    })
-    .safeParse(req.body);
+  const input = slotSchema.extend({ turfId: z.string().length(24) }).safeParse(req.body);
   if (!input.success) return res.status(400).json({ error: input.error.flatten() });
   const booking = await createBooking({ customerId: req.user.id, ...input.data });
   res.status(201).json({ booking });
@@ -28,6 +33,7 @@ router.get('/', async (req, res) => {
         ? { ownerId: asId(req.user.id) }
         : { customerId: asId(req.user.id) };
   if (req.query.status) filter.bookingStatus = req.query.status;
+  await expireStalePendingBookings();
   const c = getDb().collection('bookings'),
     [items, total] = await Promise.all([
       c
@@ -104,11 +110,37 @@ router.patch('/:id/cancel', allowRoles('Customer'), async (req, res) => {
   );
   res.json({ booking: { ...booking, bookingStatus: 'Cancelled' } });
 });
-router.delete('/:id', allowRoles('Admin'), async (req, res) => {
-  const r = await getDb()
-    .collection('bookings')
-    .deleteOne({ _id: asId(req.params.id) });
-  if (!r.deletedCount) return res.status(404).json({ error: 'Booking not found' });
+// Customer changes the date/time of their own unpaid booking.
+router.patch('/:id', allowRoles('Customer'), async (req, res) => {
+  const input = slotSchema.safeParse(req.body);
+  if (!input.success) return res.status(400).json({ error: input.error.flatten() });
+  const booking = await rescheduleBooking({
+    bookingId: req.params.id,
+    customerId: req.user.id,
+    ...input.data,
+  });
+  res.json({ booking });
+});
+
+// Customers may delete their own booking only while it is unpaid.
+// Admin may delete any booking. Paid bookings are kept as payment history.
+router.delete('/:id', allowRoles('Customer', 'Admin'), async (req, res) => {
+  const c = getDb().collection('bookings');
+  const id = asId(req.params.id);
+  const booking = id && (await c.findOne({ _id: id }));
+  if (!booking) return res.status(404).json({ error: 'Booking not found' });
+  if (req.user.role === 'Customer') {
+    if (booking.customerId.toString() !== req.user.id)
+      return res.status(403).json({ error: 'Not your booking' });
+    const deletable =
+      booking.paymentStatus !== 'Paid' &&
+      ['Pending', 'Cancelled'].includes(booking.bookingStatus);
+    if (!deletable)
+      return res
+        .status(409)
+        .json({ error: 'Paid bookings cannot be deleted, cancel instead' });
+  }
+  await c.deleteOne({ _id: id });
   res.json({ ok: true });
 });
 export default router;
