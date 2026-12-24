@@ -5,7 +5,21 @@ import { z } from 'zod';
 import { getDb, asId } from '../config/db.js';
 import { requireAuth, allowRoles } from '../middleware/auth.js';
 import { verifyAndSettle } from '../services/payment.js';
+import { PENDING_HOLD_MINUTES } from '../services/booking.js';
 const router = Router();
+
+// CLIENT_URL may list several origins for CORS; the first one is the main site.
+const clientUrl = () =>
+  (process.env.CLIENT_URL || 'http://localhost:3000').split(',')[0].trim();
+const apiUrl = () => process.env.API_PUBLIC_URL || 'http://localhost:4000';
+
+// SSLCommerz POSTs the browser back to these server URLs. The server records the result,
+// then sends the browser to the client result page with a normal GET redirect.
+const backToClient = (res, state, transactionId = '') =>
+  res.redirect(
+    303,
+    `${clientUrl()}/payment/result?state=${state}&tran_id=${encodeURIComponent(transactionId)}`
+  );
 router.post('/initiate', requireAuth, allowRoles('Customer'), async (req, res) => {
   const parsed = z.object({ bookingId: z.string().length(24) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
@@ -14,9 +28,13 @@ router.post('/initiate', requireAuth, allowRoles('Customer'), async (req, res) =
       .collection('bookings')
       .findOne({ _id: asId(parsed.data.bookingId), customerId: asId(req.user.id) });
   if (!booking) return res.status(404).json({ error: 'Booking not found' });
-  if (booking.paymentStatus === 'Paid' || booking.bookingStatus === 'Cancelled')
+  if (booking.paymentStatus === 'Paid' || booking.bookingStatus !== 'Pending')
     return res.status(409).json({ error: 'Booking cannot be paid' });
-  const { SSLCOMMERZ_STORE_ID, SSLCOMMERZ_STORE_PASSWORD, CLIENT_URL } = process.env;
+  if (booking.holdExpiresAt && booking.holdExpiresAt < new Date())
+    return res
+      .status(409)
+      .json({ error: 'Payment window expired, please book the slot again' });
+  const { SSLCOMMERZ_STORE_ID, SSLCOMMERZ_STORE_PASSWORD } = process.env;
   if (!SSLCOMMERZ_STORE_ID || !SSLCOMMERZ_STORE_PASSWORD)
     return res
       .status(503)
@@ -38,7 +56,13 @@ router.post('/initiate', requireAuth, allowRoles('Customer'), async (req, res) =
   await db.collection('bookings').updateOne(
     { _id: booking._id },
     {
-      $set: { paymentStatus: 'Pending', paymentId: payment._id, updatedAt: new Date() },
+      $set: {
+        paymentStatus: 'Pending',
+        paymentId: payment._id,
+        // Give the customer a fresh window to finish checkout on the gateway page.
+        holdExpiresAt: new Date(Date.now() + PENDING_HOLD_MINUTES * 60 * 1000),
+        updatedAt: new Date(),
+      },
     }
   );
   const base = 'https://sandbox.sslcommerz.com';
@@ -48,10 +72,10 @@ router.post('/initiate', requireAuth, allowRoles('Customer'), async (req, res) =
     total_amount: String(payment.amount),
     currency: 'BDT',
     tran_id: transactionId,
-    success_url: `${CLIENT_URL}/payment/result?state=success`,
-    fail_url: `${CLIENT_URL}/payment/result?state=failed`,
-    cancel_url: `${CLIENT_URL}/payment/result?state=cancelled`,
-    ipn_url: `${process.env.API_PUBLIC_URL || 'http://localhost:4000'}/api/payments/ipn`,
+    success_url: `${apiUrl()}/api/payments/success`,
+    fail_url: `${apiUrl()}/api/payments/fail`,
+    cancel_url: `${apiUrl()}/api/payments/cancel`,
+    ipn_url: `${apiUrl()}/api/payments/ipn`,
     cus_name: req.user.name,
     cus_email: req.user.email,
     cus_add1: 'Bangladesh',
@@ -76,12 +100,14 @@ router.post('/initiate', requireAuth, allowRoles('Customer'), async (req, res) =
     checkoutUrl: response.data.GatewayPageURL,
   });
 });
+// The gateway says "success", but we never trust that alone:
+// verifyAndSettle asks SSLCommerz's validation API before marking anything Paid.
 router.post('/success', async (req, res) => {
   try {
-    const payment = await verifyAndSettle(req.body.tran_id, req.body);
-    res.json({ ok: true, paymentId: payment.id });
-  } catch (e) {
-    res.status(e.status || 400).json({ error: e.message });
+    await verifyAndSettle(req.body.tran_id, req.body);
+    backToClient(res, 'success', req.body.tran_id);
+  } catch {
+    backToClient(res, 'failed', req.body.tran_id);
   }
 });
 router.post('/ipn', async (req, res) => {
@@ -115,7 +141,7 @@ router.post('/fail', async (req, res) => {
         { _id: payment.bookingId, paymentStatus: 'Pending' },
         { $set: { paymentStatus: 'Failed', updatedAt: new Date() } }
       );
-  res.json({ ok: true });
+  backToClient(res, 'failed', transactionId.data);
 });
 router.post('/cancel', async (req, res) => {
   const transactionId = z.string().min(8).safeParse(req.body.tran_id);
@@ -140,7 +166,7 @@ router.post('/cancel', async (req, res) => {
         { _id: payment.bookingId, paymentStatus: 'Pending' },
         { $set: { paymentStatus: 'Unpaid', paymentId: null, updatedAt: new Date() } }
       );
-  res.json({ ok: true });
+  backToClient(res, 'cancelled', transactionId.data);
 });
 router.get('/', requireAuth, async (req, res) => {
   const filter =

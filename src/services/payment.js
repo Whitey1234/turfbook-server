@@ -39,22 +39,33 @@ export async function verifyAndSettle(transactionId, callbackData = {}) {
   payment.paymentStatus = 'Paid';
   payment.gatewayResponse = result;
   payment.paidAt = new Date();
-  await db
+  const marked = await db
     .collection('payments')
     .updateOne(
       { _id: payment._id, paymentStatus: { $ne: 'Paid' } },
       { $set: { paymentStatus: 'Paid', gatewayResponse: result, paidAt: payment.paidAt } }
     );
-  await db.collection('bookings').updateOne(
-    { _id: payment.bookingId, paymentStatus: { $ne: 'Paid' } },
+  // The success redirect and the IPN can arrive together; only the first one continues.
+  if (!marked.modifiedCount) return { ...payment, id: payment._id.toString() };
+  // Only confirm the booking if it is still waiting for THIS payment.
+  // If it expired or was rescheduled meanwhile, keep the money on record for a refund
+  // instead of confirming a slot someone else may already hold.
+  const settled = await db.collection('bookings').updateOne(
+    { _id: payment.bookingId, paymentId: payment._id, bookingStatus: 'Pending' },
     {
       $set: {
         paymentStatus: 'Paid',
         bookingStatus: 'Paid',
-        paymentId: payment._id,
         updatedAt: new Date(),
       },
+      $unset: { holdExpiresAt: '' },
     }
   );
+  if (!settled.matchedCount) {
+    payment.needsRefund = true;
+    await db
+      .collection('payments')
+      .updateOne({ _id: payment._id }, { $set: { needsRefund: true } });
+  }
   return { ...payment, id: payment._id.toString() };
 }
