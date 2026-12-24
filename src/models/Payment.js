@@ -1,1 +1,1 @@
-export const payments='payments';
+export const payments = 'payments';

@@ -1,1 +1,1 @@
-export const users='users';
+export const users = 'users';

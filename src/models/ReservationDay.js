@@ -1,1 +1,1 @@
-export const reservationDays='reservationDays';
+export const reservationDays = 'reservationDays';

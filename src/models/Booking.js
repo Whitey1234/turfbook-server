@@ -1,1 +1,1 @@
-export const bookings='bookings';
+export const bookings = 'bookings';

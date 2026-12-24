@@ -1,1 +1,1 @@
-export const turfs='turfs';
+export const turfs = 'turfs';
