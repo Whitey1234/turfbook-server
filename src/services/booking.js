@@ -5,14 +5,17 @@ export const PENDING_HOLD_MINUTES = 15;
 
 const httpError = (message, status) => Object.assign(new Error(message), { status });
 
-// "08:30" -> 510 (minutes since midnight), so times can be compared as numbers.
+// "08:30" >- ৮ ঘণ্টা মানে ৪৮০ মিনিট 
+// ->
+//  510 (minutes since midnight), 
+// so times can be compared as numbers.
 export const minutes = (time) => {
   const [h, m] = time.split(':').map(Number);
   return h * 60 + m;
 };
 
 // Two time ranges overlap when each one starts before the other ends.
-// Touching edges (10:00-11:00 and 11:00-12:00) do NOT overlap.
+// Touching edges (10:00-12:00 , 10 -11 and 11:00-12:00) do NOT overlap.
 export const intervalsOverlap = (aStart, aEnd, bStart, bEnd) =>
   aStart < bEnd && aEnd > bStart;
 
